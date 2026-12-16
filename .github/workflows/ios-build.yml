@@ -79,7 +79,7 @@ jobs:
             run() { xcrun simctl terminate "$U" biz.mmix.brix 2>/dev/null || true
               SIMCTL_CHILD_BRIX_SHOT_JS="$2" SIMCTL_CHILD_BRIX_SHOT_DELAY=10 xcrun simctl launch "$U" biz.mmix.brix
               sleep "$3"; xcrun simctl io "$U" screenshot "$D/$1.png"; }
-            run 00-login "" 20
+            run 00-login "localStorage.setItem('brix-shot','1')" 20
             run 01-feed "document.querySelector('[data-demo-enter]') && document.querySelector('[data-demo-enter]').click()" 30
             run 02-crm "document.querySelector('.mtabs > a:nth-of-type(2)').click()" 26
             run 03-tasks "document.querySelector('.mtabs [data-mtab-tasks]').click()" 26
