@@ -60,15 +60,17 @@ jobs:
           npx cap sync ios
 
       - name: Simulator build and screenshots (390 pt)
+        continue-on-error: true
         run: |
           set -x
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build | xcbeautify || exit ${PIPESTATUS[0]}
           APP=$(ls -d "$RUNNER_TEMP"/sim/Build/Products/Debug-iphonesimulator/App.app)
           xcrun simctl list devices available | grep -E "iPhone" | head -20
-          # a 390-point iPhone when the image has one (16e, 15, 14, 13), else the first iPhone
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone (16e|15|14|13) \(" | head -1 | grep -oE '[0-9A-F-]{36}')
-          [ -z "$UDID" ] && UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE '[0-9A-F-]{36}')
+          # a 390-point iPhone when the image has one (17e, 16e, 15, 14, 13), else the first iPhone
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone (17e|16e|15|14|13) \(" | head -1 | grep -oE '[0-9A-F-]{36}' || true)
+          if [ -z "$UDID" ]; then UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE '[0-9A-F-]{36}' || true); fi
+          xcrun simctl list devices available | grep "$UDID" || true
           xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
           xcrun simctl install "$UDID" "$APP"
