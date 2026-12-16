@@ -1,0 +1,49 @@
+{
+  "appId": "biz.mmix.brix",
+  "appName": "Brix CRM",
+  "webDir": "www",
+  "backgroundColor": "#FEFEFD",
+  "server": {
+    "url": "https://brix.apps.mmix.biz/app",
+    "hostname": "brix.apps.mmix.biz",
+    "errorPath": "offline.html",
+    "cleartext": false
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#FEFEFD",
+    "preferredContentMode": "mobile",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#FEFEFD",
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "launchAutoHide": true,
+      "launchFadeOutDuration": 200,
+      "backgroundColor": "#FEFEFD",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_INSIDE",
+      "splashFullScreen": false,
+      "splashImmersive": false
+    },
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "LIGHT"
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#F7F7F5"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_brix",
+      "iconColor": "#186AC4"
+    }
+  },
+  "appendUserAgent": "BrixApp/1.0"
+}
