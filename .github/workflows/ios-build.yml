@@ -71,28 +71,31 @@ jobs:
           UDID=$(xcrun simctl list devices available | grep -E "iPhone (17e|16e|15|14|13) \(" | head -1 | grep -oE '[0-9A-F-]{36}' || true)
           if [ -z "$UDID" ]; then UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE '[0-9A-F-]{36}' || true); fi
           xcrun simctl list devices available | grep "$UDID" || true
-          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
-          xcrun simctl install "$UDID" "$APP"
-          mkdir -p "$RUNNER_TEMP/shots"
-          shot() { xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/$1.png"; }
-          run() { # $1 name, $2 js, $3 wait
-            xcrun simctl terminate "$UDID" biz.mmix.brix 2>/dev/null || true
-            SIMCTL_CHILD_BRIX_SHOT_JS="$2" SIMCTL_CHILD_BRIX_SHOT_DELAY=10 xcrun simctl launch "$UDID" biz.mmix.brix
-            sleep "$3"; shot "$1"
+          walk() { # $1 device udid, $2 folder: the demo walk, one screenshot per section
+            local U=$1 D="$RUNNER_TEMP/shots/$2"; mkdir -p "$D"
+            xcrun simctl boot "$U" || true; xcrun simctl bootstatus "$U" -b
+            xcrun simctl status_bar "$U" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+            xcrun simctl install "$U" "$APP"
+            run() { xcrun simctl terminate "$U" biz.mmix.brix 2>/dev/null || true
+              SIMCTL_CHILD_BRIX_SHOT_JS="$2" SIMCTL_CHILD_BRIX_SHOT_DELAY=10 xcrun simctl launch "$U" biz.mmix.brix
+              sleep "$3"; xcrun simctl io "$U" screenshot "$D/$1.png"; }
+            run 00-login "" 20
+            run 01-feed "document.querySelector('[data-demo-enter]') && document.querySelector('[data-demo-enter]').click()" 30
+            run 02-crm "document.querySelector('.mtabs > a:nth-of-type(2)').click()" 26
+            run 03-tasks "document.querySelector('.mtabs [data-mtab-tasks]').click()" 26
+            run 04-chats "document.querySelector('.mtabs [data-mtab-chats]').click()" 26
+            run 05-calendar "location.assign(location.pathname.replace(/(\/app\/w\/[^/]+).*/, '\$1/calendar'))" 28
+            xcrun simctl shutdown "$U" || true
           }
-          run 01-login "" 20
-          run 02-feed "document.querySelector('[data-demo-enter]') && document.querySelector('[data-demo-enter]').click()" 30
-          run 03-crm "document.querySelector('.mtabs > a:nth-of-type(2)').click()" 26
-          run 04-tasks "document.querySelector('.mtabs [data-mtab-tasks]').click()" 26
-          run 05-chats "document.querySelector('.mtabs [data-mtab-chats]').click()" 26
-          run 06-calendar "location.assign(location.pathname.replace(/(\/app\/w\/[^/]+).*/, '\$1/calendar'))" 28
-          ls -la "$RUNNER_TEMP/shots"
+          walk "$UDID" phone-390
+          BIG=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max \(" | tail -1 | grep -oE '[0-9A-F-]{36}' || true)
+          if [ -n "$BIG" ]; then walk "$BIG" store-69; fi
+          ls -laR "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@v4
         with:
           name: brix-ios-sim-shots-${{ env.BUILD_NUMBER }}
-          path: ${{ runner.temp }}/shots/*.png
+          path: ${{ runner.temp }}/shots/
           retention-days: 30
 
       - name: Install signing identity and profile
