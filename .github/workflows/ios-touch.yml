@@ -1,16 +1,17 @@
 name: iOS touch check
 # Real touches (XCUITest) in the app on the iPhone and iPad simulators, no signing and no upload:
-#   BRANCH=touch-check bash mobile/scripts/ios-mirror.sh
+#   BRANCH=touch-check bash mobile/scripts/ios-mirror.sh       (iOS 27)
+#   BRANCH=touch-check-26 bash mobile/scripts/ios-mirror.sh    (iOS 26, when GitHub has no xcode-27 machine)
 on:
   push:
-    branches: [touch-check]
+    branches: [touch-check, touch-check-26]
 concurrency:
-  group: ios-touch
+  group: ios-touch-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   touch:
     if: github.repository == 'ctmakc/brix-crm-app'
-    runs-on: xcode-27
+    runs-on: ${{ endsWith(github.ref, '-26') && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 45
     # side by side: each device reports and blocks another person, so the shared demo guest does not get in the way
     strategy:
@@ -47,6 +48,8 @@ jobs:
           lim 60 xcrun simctl boot "$U" || true
           lim 420 xcrun simctl bootstatus "$U" -b
           lim 120 xcrun simctl install "$U" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"
+          # the first start of an app on a cold simulator is slow (24.12.2026: the test gave up after 30 seconds)
+          lim 150 xcrun simctl launch "$U" biz.mmix.brix || true; sleep 12; lim 30 xcrun simctl terminate "$U" biz.mmix.brix || true
       - name: Touch
         run: |
           mkdir -p /tmp/touch; RUNS=$(ls "$RUNNER_TEMP"/touch/Build/Products/*.xctestrun | head -1); RC=0

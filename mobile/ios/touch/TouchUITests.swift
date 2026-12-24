@@ -9,6 +9,7 @@ final class TouchUITests: XCTestCase {
     let dir = URL(fileURLWithPath: "/tmp/touch")
     let t0 = Date()
     var n = 0
+    var bad = 0
 
     func note(_ s: String) {
         let line = String(format: "TOUCH %4.0fs %@\n", Date().timeIntervalSince(t0), s); print(line, terminator: "")
@@ -50,6 +51,14 @@ final class TouchUITests: XCTestCase {
     func hold(_ r: CGRect) {
         at(r.midX, r.midY).press(forDuration: 1.0)
         Thread.sleep(forTimeInterval: 1.5) // the menu has to stay after the finger goes up
+        for x in ["Look Up", "Translate", "Select All"] where app.menuItems[x].exists || app.buttons[x].exists { note("BAD: the system's «\(x)» lies over the menu"); bad += 1 }
+    }
+    /// The app's own bar at the bottom of a phone.
+    func tab(_ name: String) throws {
+        // by place: the spoken names keep the shell's Russian fallback titles (docs/DEBT.md), the written ones are right
+        let b = app.tabBars.buttons.element(boundBy: ["Feed", "CRM", "Tasks", "Chats", "More"].firstIndex(of: name)!)
+        guard b.waitForExistence(timeout: 20) else { shot("FAIL"); note("FAIL: tab \(name): " + app.tabBars.buttons.allElementsBoundByIndex.map { $0.label }.joined(separator: "|")); throw NSError(domain: "touch", code: 2) }
+        b.tap(); note("ok: tab \(name)"); Thread.sleep(forTimeInterval: 3); shot("tab-" + name)
     }
     /// A menu line: moves the menu with a finger when the line is below its edge.
     func line(_ step: String, _ rule: Rule) throws -> CGRect {
@@ -62,16 +71,19 @@ final class TouchUITests: XCTestCase {
     }
 
     func testReportAndBlock() throws {
-        continueAfterFailure = false
-        app.launch(); note("launched")
+        app.launch() // a cold simulator sometimes needs a second try
+        if app.state != .runningForeground { note("second launch"); Thread.sleep(forTimeInterval: 15); app.launch() }
+        continueAfterFailure = false; note("launched")
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
         tap(try need("language EN", wait: 90) { $0 == "EN" }); shot("login")
         tap(try need("Open the demo") { $0.contains("Open the demo") })
-        Thread.sleep(forTimeInterval: 5); shot("feed")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 20) { shot("notifications"); allow.tap(); note("ok: notifications allowed") } else { note("no question about notifications") }
+        Thread.sleep(forTimeInterval: 2); shot("feed")
         // the tab bar on a phone, the left menu on a wide iPad
-        if let r = find("Chats", wait: 15, { $0 == "Chats" || $0.hasPrefix("Chats") }) { tap(r) } else { tap(try need("Messenger") { $0.hasPrefix("Messenger") }) }
+        if pad { tap(try need("Messenger") { $0.hasPrefix("Messenger") }) } else { try tab("CRM"); try tab("Tasks"); try tab("Chats") }
         tap(try need("General chat") { $0.contains("General chat") })
         // two devices run at once as the same demo guest: another person's message on the iPad
-        let pad = UIDevice.current.userInterfaceIdiom == .pad
         let words = pad ? "кондиционер в спальню" : "планёрка по сделкам"
         Thread.sleep(forTimeInterval: 2)
         let message = try need("message") { $0.contains(words) }; shot("chat")
@@ -83,11 +95,20 @@ final class TouchUITests: XCTestCase {
         hold(try need("message again") { $0.contains(words) })
         tap(try line("Block in the menu") { $0.hasPrefix("Block:") })
         _ = try need("Block this person?") { $0.contains("Block this person?") }; shot("question")
-        if pad { tap(try need("Cancel") { $0 == "Cancel" }); note("DONE"); return }
-        tap(try need("red Block") { $0 == "Block" })
-        let hidden = try need("message hidden") { $0.contains("Message hidden") }; shot("hidden")
-        hold(hidden); shot("menu-hidden")
-        tap(try line("Unblock") { $0.hasPrefix("Unblock:") })
-        _ = try need("message back") { $0.contains(words) }; shot("unblocked"); note("DONE")
+        if pad { tap(try need("Cancel") { $0 == "Cancel" }) } else {
+            tap(try need("red Block") { $0 == "Block" })
+            let hidden = try need("message hidden") { $0.contains("Message hidden") }; shot("hidden")
+            hold(hidden); shot("menu-hidden")
+            tap(try line("Unblock") { $0.hasPrefix("Unblock:") })
+            _ = try need("message back") { $0.contains(words) }; shot("unblocked")
+            tap(try need("the cross of the chat") { $0 == "Close" }); shot("closed")
+            let me = app.webViews.buttons["Гость демо"].firstMatch
+            guard me.waitForExistence(timeout: 15) else { shot("FAIL"); note("FAIL: the circle with letters"); throw NSError(domain: "touch", code: 3) }
+            me.tap(); note("ok: the circle with letters"); Thread.sleep(forTimeInterval: 1); shot("card")
+            tap(try need("Sign out") { $0 == "Sign out" })
+            _ = try need("the sign-in screen again") { $0.contains("Open the demo") }; shot("signed-out")
+        }
+        if bad == 0 { note("DONE") }
+        XCTAssertEqual(bad, 0)
     }
 }
