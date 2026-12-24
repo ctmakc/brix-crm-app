@@ -1,0 +1,53 @@
+name: iOS touch check
+# Real touches (XCUITest) in the app on the iPhone and iPad simulators, no signing and no upload:
+#   BRANCH=touch-check bash mobile/scripts/ios-mirror.sh
+on:
+  push:
+    branches: [touch-check]
+concurrency:
+  group: ios-touch
+  cancel-in-progress: true
+jobs:
+  touch:
+    if: github.repository == 'ctmakc/brix-crm-app'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tools
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc' | sort -V | tail -1)"; xcodebuild -version
+          (npm install --no-audit --no-fund && npx cap sync ios) & A=$!
+          (command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen) & B=$!
+          wait $A; wait $B
+          cd ios/touch && xcodegen generate
+      - name: Build the app
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build | xcbeautify -q
+      - name: Touch the iPhone, then the iPad
+        run: |
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          APP="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"; RC=0; mkdir -p "$RUNNER_TEMP/out"
+          id() { xcrun simctl list devices available | grep -E "$1" | head -1 | grep -oE '[0-9A-F-]{36}'; }
+          # one after the other: the demo guest is shared, a block made on one device hides the message on the other
+          for K in "iphone:iPhone (17e|16e|17|16) \(" "ipad:iPad (Air|Pro) 11-inch"; do
+            N=${K%%:*}; U=$(id "${K#*:}") || { echo "::error::no $N simulator"; RC=1; continue; }
+            xcrun simctl list devices available | grep "$U"
+            lim 60 xcrun simctl boot "$U" || true
+            lim 360 xcrun simctl bootstatus "$U" -b && lim 120 xcrun simctl install "$U" "$APP" || { echo "::error::$N did not start"; RC=1; continue; }
+            lim 600 xcodebuild test -project ios/touch/Touch.xcodeproj -scheme Touch -destination "id=$U" \
+              -derivedDataPath "$RUNNER_TEMP/touch" -resultBundlePath "$RUNNER_TEMP/$N.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/out/$N.log" 2>&1 && R=passed || { R=FAILED; RC=1; }
+            echo "### $N: $R" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E "TOUCH|error:|Test Case|TEST " "$RUNNER_TEMP/out/$N.log" | head -60 || true
+            lim 60 xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$N.xcresult" --output-path "$RUNNER_TEMP/out/$N" || true
+            lim 40 xcrun simctl shutdown "$U" || true
+          done
+          exit $RC
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: touch, path: "${{ runner.temp }}/out/", retention-days: 30 }

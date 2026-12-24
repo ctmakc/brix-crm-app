@@ -1,0 +1,187 @@
+name: iOS build (Brix CRM)
+
+# The Brix repo has no GitHub remote; the app shell (mobile/ + this file, no server or web code, no secrets) is
+# mirrored to the public repo ctmakc/brix-crm-app by mobile/scripts/ios-mirror.sh, and macOS builds run there.
+#   push to main                      -> signed IPA as an artifact + simulator screenshots (390 pt)
+#   workflow_dispatch upload=true      -> the same, then upload to App Store Connect (needs the app record in ASC)
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload the signed IPA to App Store Connect
+        type: boolean
+        default: false
+      build:
+        description: Build number (CFBundleVersion); empty = run number
+        type: string
+        default: ''
+      version:
+        description: Version (CFBundleShortVersionString); empty = from the project
+        type: string
+        default: ''
+      shots:
+        description: Simulator screenshots only, no archive; ipad = the 13-inch iPad alone
+        type: choice
+        options: ['', ipad]
+        default: ''
+  push:
+    branches: [main]
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'ctmakc/brix-crm-app'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      BUILD_NUMBER: ${{ inputs.build || github.run_number }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Select newest Xcode and check the iOS SDK
+        env:
+          MIN_IOS_SDK_MAJOR: 27
+        run: |
+          XC=$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc' | sort -V | tail -1)
+          echo "Using $XC"; sudo xcode-select -s "$XC"; xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version); MAJOR=${SDK%%.*}
+          echo "### iOS SDK $SDK ($(xcodebuild -version | head -1))" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MAJOR" -lt "$MIN_IOS_SDK_MAJOR" ]; then echo "::error::iPhone SDK $SDK < $MIN_IOS_SDK_MAJOR (ITMS-90725)"; exit 1; fi
+
+      - name: Install and sync
+        run: |
+          npm install --no-audit --no-fund
+          npx cap sync ios
+
+      # Not for a store upload: on 24.12.2026 the simulator hung for 30+ minutes and ate the job's hour before the archive.
+      - name: Simulator build and screenshots (390 pt)
+        if: ${{ !inputs.upload }}
+        timeout-minutes: 20
+        continue-on-error: true
+        run: |
+          set -x
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build | xcbeautify || exit ${PIPESTATUS[0]}
+          APP=$(ls -d "$RUNNER_TEMP"/sim/Build/Products/Debug-iphonesimulator/App.app)
+          xcrun simctl list devices available | grep -E "iPhone" | head -20
+          # a 390-point iPhone when the image has one (17e, 16e, 15, 14, 13), else the first iPhone
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone (17e|16e|15|14|13) \(" | head -1 | grep -oE '[0-9A-F-]{36}' || true)
+          if [ -z "$UDID" ]; then UDID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE '[0-9A-F-]{36}' || true); fi
+          xcrun simctl list devices available | grep "$UDID" || true
+          # simctl can hang for good (24.12.2026, twice): every call has its own limit
+          sim() { perl -e 'alarm shift; exec @ARGV' "$1" xcrun simctl "${@:2}"; }
+          walk() { # $1 device udid, $2 folder: the demo walk, one screenshot per section
+            local U=$1 D="$RUNNER_TEMP/shots/$2"; mkdir -p "$D"
+            sim 60 boot "$U" || true; sim 300 bootstatus "$U" -b || { echo "no boot: $2"; return 0; }
+            sim 30 status_bar "$U" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+            sim 120 install "$U" "$APP" || { echo "no install: $2"; return 0; }
+            run() { sim 20 terminate "$U" biz.mmix.brix 2>/dev/null || true
+              SIMCTL_CHILD_BRIX_SHOT_JS="$2" SIMCTL_CHILD_BRIX_SHOT_DELAY=10 sim 60 launch "$U" biz.mmix.brix || true
+              sleep "$3"; sim 40 io "$U" screenshot "$D/$1.png" || true; }
+            run 00-login "localStorage.setItem('brix-shot','1')" 20
+            run 01-feed "document.querySelector('[data-demo-enter]') && document.querySelector('[data-demo-enter]').click()" 30
+            run 02-crm "document.querySelector('.mtabs > a:nth-of-type(2)').click()" 26
+            run 03-tasks "document.querySelector('.mtabs [data-mtab-tasks]').click()" 26
+            run 04-chats "document.querySelector('.mtabs [data-mtab-chats]').click()" 26
+            run 05-calendar "location.assign(location.pathname.replace(/(\/app\/w\/[^/]+).*/, '\$1/calendar'))" 28
+            sim 40 shutdown "$U" || true
+          }
+          if [ "${{ inputs.shots }}" != ipad ]; then walk "$UDID" phone-390; fi
+          BIG=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max \(" | tail -1 | grep -oE '[0-9A-F-]{36}' || true)
+          if [ -n "$BIG" ] && [ "${{ inputs.shots }}" != ipad ]; then walk "$BIG" store-69; fi
+          # Apple reviews on an iPad too: the 11-inch (bottom tab bar) and the 13-inch (left menu)
+          for K in "iPad Air 11-inch" "iPad Pro 13-inch"; do
+            if [ "${{ inputs.shots }}" = ipad ] && [ "$K" != "iPad Pro 13-inch" ]; then continue; fi
+            PAD=$(xcrun simctl list devices available | grep -E "$K" | tail -1 | grep -oE '[0-9A-F-]{36}' || true)
+            if [ -n "$PAD" ]; then walk "$PAD" "$(echo "$K" | tr ' A-Z' '-a-z')"; fi
+          done
+          ls -laR "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.upload }}
+        with:
+          name: brix-ios-sim-shots-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/shots/
+          retention-days: 30
+
+      - name: Install signing identity and profile
+        if: ${{ !inputs.shots }}
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+        run: |
+          KC="$RUNNER_TEMP/brix.keychain-db"; KCPASS=$(openssl rand -hex 16)
+          echo "$IOS_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security create-keychain -p "$KCPASS" "$KC"; security set-keychain-settings -lut 3600 "$KC"; security unlock-keychain -p "$KCPASS" "$KC"
+          security import "$RUNNER_TEMP/dist.p12" -P "$IOS_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCPASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/dist.p12"
+          echo "$IOS_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/p.mobileprovision"
+          UUID=$(security cms -D -i "$RUNNER_TEMP/p.mobileprovision" | plutil -extract UUID raw -)
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do mkdir -p "$d"; cp "$RUNNER_TEMP/p.mobileprovision" "$d/$UUID.mobileprovision"; done
+
+      - name: Archive
+        if: ${{ !inputs.shots }}
+        run: |
+          EXTRA=""; [ -n "$VERSION" ] && EXTRA="MARKETING_VERSION=$VERSION"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Brix.xcarchive" \
+            CURRENT_PROJECT_VERSION=$BUILD_NUMBER $EXTRA archive | xcbeautify || exit ${PIPESTATUS[0]}
+
+      - name: Export IPA
+        if: ${{ !inputs.shots }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>6W4Q86TQ96</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>iPhone Distribution</string>
+            <key>provisioningProfiles</key><dict><key>biz.mmix.brix</key><string>Brix CRM App Store</string></dict>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Brix.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP" && rm -rf chk && mkdir chk && cd chk && unzip -q "$RUNNER_TEMP"/out/*.ipa
+          P=Payload/App.app/Info.plist
+          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion DTSDKName DTXcode CFBundleDisplayName; do echo "$k=$(plutil -extract $k raw $P)" | tee -a "$GITHUB_STEP_SUMMARY"; done
+          codesign -dvv Payload/App.app 2>&1 | grep -E "Authority=|TeamIdentifier" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.shots }}
+        with:
+          name: brix-ios-${{ env.BUILD_NUMBER }}
+          path: ${{ runner.temp }}/out/*.ipa
+          retention-days: 30
+
+      - name: Upload to App Store Connect
+        if: ${{ !inputs.shots && (github.event_name == 'workflow_dispatch' && inputs.upload) }}
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          printf '%s' "$ASC_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          xcrun altool --upload-app -f "$RUNNER_TEMP"/out/*.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --output-format normal
+          rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Clean up keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/brix.keychain-db" || true
