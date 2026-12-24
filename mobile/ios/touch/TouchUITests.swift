@@ -48,8 +48,10 @@ final class TouchUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
     func tap(_ r: CGRect) { at(r.midX, r.midY).tap(); Thread.sleep(forTimeInterval: 0.8) }
-    func hold(_ r: CGRect) {
-        at(r.midX, r.midY).press(forDuration: 1.0)
+    func hold(_ r: CGRect, tremble: Bool = false) {
+        // a live finger is never still: the second hold moves by a few points
+        if tremble { at(r.midX, r.midY).press(forDuration: 0.2, thenDragTo: at(r.midX + 3, r.midY + 5), withVelocity: .slow, thenHoldForDuration: 1.0) }
+        else { at(r.midX, r.midY).press(forDuration: 1.0) }
         Thread.sleep(forTimeInterval: 1.5) // the menu has to stay after the finger goes up
         for x in ["Look Up", "Translate", "Select All"] where app.menuItems[x].exists || app.buttons[x].exists { note("BAD: the system's «\(x)» lies over the menu"); bad += 1 }
     }
@@ -92,7 +94,7 @@ final class TouchUITests: XCTestCase {
         let reason = try need("Insults or threats") { $0 == "Insults or threats" }; shot("reasons")
         tap(reason); shot("reported")
         Thread.sleep(forTimeInterval: 2)
-        hold(try need("message again") { $0.contains(words) })
+        hold(try need("message again") { $0.contains(words) }, tremble: true)
         tap(try line("Block in the menu") { $0.hasPrefix("Block:") })
         _ = try need("Block this person?") { $0.contains("Block this person?") }; shot("question")
         if pad { tap(try need("Cancel") { $0 == "Cancel" }) } else {
@@ -102,7 +104,7 @@ final class TouchUITests: XCTestCase {
             tap(try line("Unblock") { $0.hasPrefix("Unblock:") })
             _ = try need("message back") { $0.contains(words) }; shot("unblocked")
             tap(try need("the cross of the chat") { $0 == "Close" }); shot("closed")
-            let me = app.webViews.buttons["Гость демо"].firstMatch
+            let me = app.webViews.descendants(matching: .any)["Гость демо"].firstMatch
             guard me.waitForExistence(timeout: 15) else { shot("FAIL"); note("FAIL: the circle with letters"); throw NSError(domain: "touch", code: 3) }
             me.tap(); note("ok: the circle with letters"); Thread.sleep(forTimeInterval: 1); shot("card")
             tap(try need("Sign out") { $0 == "Sign out" })
