@@ -53,7 +53,7 @@ jobs:
         env:
           MIN_IOS_SDK_MAJOR: 27
         run: |
-          XC=$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)
+          XC=$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE 'beta|_rc' | sort -V | tail -1)
           echo "Using $XC"; sudo xcode-select -s "$XC"; xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-version); MAJOR=${SDK%%.*}
           echo "### iOS SDK $SDK ($(xcodebuild -version | head -1))" >> "$GITHUB_STEP_SUMMARY"
