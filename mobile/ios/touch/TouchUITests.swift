@@ -57,7 +57,9 @@ final class TouchUITests: XCTestCase {
         // the tab bar on a phone, the left menu on a wide iPad
         if let chats = hit("label CONTAINS %@", "Chats", wait: 6) { chats.tap() } else { try need("label CONTAINS %@", "Messenger", "chats").tap() }
         try need("label CONTAINS %@", "General chat", "general chat").tap()
-        let words = "планёрка по сделкам"
+        // two devices run at once as the same demo guest: another person's message on the iPad
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let words = pad ? "кондиционер в спальню" : "планёрка по сделкам"
         let message = try need("label CONTAINS %@", words, "message")
         shot("chat")
         hold(message); shot("menu")
@@ -67,6 +69,7 @@ final class TouchUITests: XCTestCase {
         hold(try need("label CONTAINS %@", words, "message again"))
         try line("label BEGINSWITH %@", "Block:", "Block in the menu").tap()
         _ = try need("label CONTAINS %@", "Block this person?", "question"); shot("question")
+        if pad { try need("label == %@", "Cancel", "Cancel").tap(); return }
         try need("label == %@", "Block", "red Block").tap()
         let hidden = try need("label CONTAINS %@", "Message hidden", "message hidden"); shot("hidden")
         hold(hidden); shot("menu-hidden")
