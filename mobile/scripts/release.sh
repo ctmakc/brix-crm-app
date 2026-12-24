@@ -49,7 +49,7 @@ if [ "$MODE" != "--only-play" ]; then
   python3 store/tools/asc_release.py --version "$VER" --build "$CODE" --submit
 fi
 if [ "$MODE" != "--only-ios" ]; then
-  BRIX_AAB="$AAB" BRIX_VER="$VER" BRIX_CODE="$CODE" \
+  BRIX_STORE="$(pwd)/store" BRIX_AAB="$AAB" BRIX_VER="$VER" BRIX_CODE="$CODE" \
     BH_OWNER_WHY="${BH_OWNER_WHY:-Google Play Console (кабинет INNOVA): выпуск Brix CRM $VER — команда release.sh}" \
     browser-harness < store/tools/play_release.py
 fi

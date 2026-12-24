@@ -93,6 +93,11 @@ jobs:
           walk "$UDID" phone-390
           BIG=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max \(" | tail -1 | grep -oE '[0-9A-F-]{36}' || true)
           if [ -n "$BIG" ]; then walk "$BIG" store-69; fi
+          # Apple reviews on an iPad too: the 11-inch (bottom tab bar) and the 13-inch (left menu)
+          for K in "iPad Air 11-inch" "iPad Pro 13-inch"; do
+            PAD=$(xcrun simctl list devices available | grep -E "$K" | tail -1 | grep -oE '[0-9A-F-]{36}' || true)
+            if [ -n "$PAD" ]; then walk "$PAD" "$(echo "$K" | tr ' A-Z' '-a-z')"; fi
+          done
           ls -laR "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@v4
