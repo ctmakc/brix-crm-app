@@ -59,7 +59,10 @@ jobs:
           npm install --no-audit --no-fund
           npx cap sync ios
 
+      # Not for a store upload: on 24.12.2026 the simulator hung for 30+ minutes and ate the job's hour before the archive.
       - name: Simulator build and screenshots (390 pt)
+        if: ${{ !inputs.upload }}
+        timeout-minutes: 20
         continue-on-error: true
         run: |
           set -x
@@ -93,6 +96,7 @@ jobs:
           ls -laR "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.upload }}
         with:
           name: brix-ios-sim-shots-${{ env.BUILD_NUMBER }}
           path: ${{ runner.temp }}/shots/
