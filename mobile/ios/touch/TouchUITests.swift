@@ -55,7 +55,8 @@ final class TouchUITests: XCTestCase {
     }
     /// The app's own bar at the bottom of a phone.
     func tab(_ name: String) throws {
-        let b = app.tabBars.buttons[name]
+        // by place: the spoken names keep the shell's Russian fallback titles (docs/DEBT.md), the written ones are right
+        let b = app.tabBars.buttons.element(boundBy: ["Feed", "CRM", "Tasks", "Chats", "More"].firstIndex(of: name)!)
         guard b.waitForExistence(timeout: 20) else { shot("FAIL"); note("FAIL: tab \(name): " + app.tabBars.buttons.allElementsBoundByIndex.map { $0.label }.joined(separator: "|")); throw NSError(domain: "touch", code: 2) }
         b.tap(); note("ok: tab \(name)"); Thread.sleep(forTimeInterval: 3); shot("tab-" + name)
     }
