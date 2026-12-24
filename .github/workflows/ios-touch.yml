@@ -48,6 +48,8 @@ jobs:
           lim 60 xcrun simctl boot "$U" || true
           lim 420 xcrun simctl bootstatus "$U" -b
           lim 120 xcrun simctl install "$U" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"
+          # the first start of an app on a cold simulator is slow (24.12.2026: the test gave up after 30 seconds)
+          lim 150 xcrun simctl launch "$U" biz.mmix.brix || true; sleep 12; lim 30 xcrun simctl terminate "$U" biz.mmix.brix || true
       - name: Touch
         run: |
           mkdir -p /tmp/touch; RUNS=$(ls "$RUNNER_TEMP"/touch/Build/Products/*.xctestrun | head -1); RC=0
