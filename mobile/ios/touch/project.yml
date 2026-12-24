@@ -1,0 +1,12 @@
+name: Touch
+options: { bundleIdPrefix: biz.mmix.brix, deploymentTarget: { iOS: "17.0" } }
+targets:
+  TouchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TouchUITests.swift]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGNING_ALLOWED: "NO", PRODUCT_BUNDLE_IDENTIFIER: biz.mmix.brix.touch } }
+schemes:
+  Touch:
+    build: { targets: { TouchUITests: [test] } }
+    test: { targets: [TouchUITests] }

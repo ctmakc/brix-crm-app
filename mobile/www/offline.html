@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Brix CRM</title>
+<style>html,body{height:100%}body{margin:0;display:grid;place-items:center;background:#FEFEFD;color:#37352F;font:16px/24px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{width:min(340px,calc(100vw - 48px));text-align:center}b{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:12px;background:#37352F;color:#FEFEFD;font-size:28px;font-weight:700}
+h1{font-size:20px;line-height:28px;margin:18px 0 6px;font-weight:650}p{margin:0 0 22px;color:#6E6D69;font-size:14px;line-height:20px}
+button{height:44px;padding:0 22px;border-radius:6px;border:0;background:#186AC4;color:#FEFEFD;font:inherit;font-weight:600}
+small{display:block;margin-top:16px;color:#8B8A86;font-size:12px}
+@media(prefers-color-scheme:dark){body{background:#191919;color:#E6E6E4}p{color:#A6A6A3}b{background:#E6E6E4;color:#191919}button{background:#5AA5F0;color:#0E1A27}}</style></head>
+<body><main data-offline><b>B</b><h1 id="h"></h1><p id="p"></p><button id="r" type="button"></button><small id="s"></small></main>
+<script>
+var W={ru:['Нет сети','Brix откроется, как только появится интернет. Всё, что вы успели сделать, уже сохранено на сервере.','Повторить','Повторим сами, когда сеть вернётся'],
+uk:['Немає мережі','Brix відкриється, щойно з’явиться інтернет. Усе, що ви встигли зробити, уже збережено на сервері.','Повторити','Повторимо самі, коли мережа повернеться'],
+en:['No connection','Brix will open as soon as you are back online. Everything you did is already saved on the server.','Try again','We will retry by ourselves when the network is back']};
+var l=(navigator.language||'en').slice(0,2);var w=W[l]||W.en;h.textContent=w[0];p.textContent=w[1];r.textContent=w[2];s.textContent=w[3];
+function go(){location.href='https://brix.apps.mmix.biz/app'}
+r.onclick=go;addEventListener('online',go);setInterval(function(){if(navigator.onLine)fetch('https://brix.apps.mmix.biz/api/auth/demo',{cache:'no-store'}).then(go).catch(function(){})},15000);
+</script></body></html>
