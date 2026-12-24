@@ -89,6 +89,14 @@ final class TouchUITests: XCTestCase {
         let words = pad ? "кондиционер в спальню" : "планёрка по сделкам"
         Thread.sleep(forTimeInterval: 2)
         let message = try need("message") { $0.contains(words) }; shot("chat")
+        // every hold opens the menu, a still finger and a trembling one by turns; a touch beside the menu closes it
+        for i in 1...6 {
+            hold(message, tremble: i % 2 == 0)
+            _ = try need("hold \(i) of 6\(i % 2 == 0 ? ", trembling" : "")", wait: 6) { $0 == "Reply" }
+            if i == 2 { shot("menu-trembling") }
+            at(app.frame.midX, 120).tap(); Thread.sleep(forTimeInterval: 1)
+            if look({ $0 == "Reply" }) != nil { note("BAD: the menu did not close"); bad += 1 }
+        }
         hold(message); shot("menu")
         tap(try line("the menu stays open: Report") { $0 == "Report" })
         let reason = try need("Insults or threats") { $0 == "Insults or threats" }; shot("reasons")
