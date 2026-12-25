@@ -93,6 +93,8 @@ final class TouchUITests: XCTestCase {
         // two devices run at once as the same demo guest: another person's message on the iPad
         let words = pad ? "кондиционер в спальню" : "планёрка по сделкам"
         Thread.sleep(forTimeInterval: 2)
+        // a run cut short leaves its block behind for an hour
+        if !pad, let left = look({ $0.contains("Message hidden") }) { note("a block left by an earlier run"); hold(left); tap(try line("Unblock first") { $0.hasPrefix("Unblock:") }); Thread.sleep(forTimeInterval: 2) }
         let message = try need("message") { $0.contains(words) }; shot("chat")
         // every hold opens the menu, a still finger and a trembling one by turns; a touch beside the menu closes it
         for i in 1...6 {

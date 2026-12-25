@@ -20,6 +20,7 @@ jobs:
         include:
           - { name: iphone, device: 'iPhone (17e|16e|17|16) \(' }
           - { name: ipad, device: 'iPad (Air|Pro) 11-inch' }
+          - { name: ipad-a16, device: 'iPad \(A16\)' }
     defaults: { run: { working-directory: mobile } }
     steps:
       - uses: actions/checkout@v4
@@ -45,19 +46,30 @@ jobs:
           U=$(xcrun simctl list devices available | grep -E "${{ matrix.device }}" | head -1 | grep -oE '[0-9A-F-]{36}'); echo "U=$U" >> "$GITHUB_ENV"
           xcrun simctl list devices available | grep "$U"
           lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          mkdir -p /tmp/touch; nohup bash scripts/touch-calm.sh 3000 > /tmp/touch/load.txt 2>&1 &
           lim 60 xcrun simctl boot "$U" || true
           lim 420 xcrun simctl bootstatus "$U" -b
+          for i in $(seq 30); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$L" -lt 40 ] && break; sleep 10; done; echo "load $L"
           lim 120 xcrun simctl install "$U" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"
           # the first start of an app on a cold simulator is slow (24.12.2026: the test gave up after 30 seconds)
           lim 150 xcrun simctl launch "$U" biz.mmix.brix || true; sleep 12; lim 30 xcrun simctl terminate "$U" biz.mmix.brix || true
       - name: Touch
         run: |
           mkdir -p /tmp/touch; RUNS=$(ls "$RUNNER_TEMP"/touch/Build/Products/*.xctestrun | head -1); RC=0
-          # its own limit, so that the pictures are always uploaded
-          perl -e 'alarm shift; exec @ARGV' 1200 xcodebuild test-without-building -xctestrun "$RUNS" -destination "id=$U" \
-            -resultBundlePath "$RUNNER_TEMP/r.xcresult" > /tmp/touch/xcodebuild.log 2>&1 || RC=$?
+          # its own limit, so that the pictures are always uploaded; «alarm» did not stop xcodebuild (24.12.2026, 54 minutes)
+          xcodebuild test-without-building -xctestrun "$RUNS" -destination "id=$U" \
+            -resultBundlePath "$RUNNER_TEMP/r.xcresult" > /tmp/touch/xcodebuild.log 2>&1 & X=$!
+          for i in $(seq 240); do kill -0 $X 2>/dev/null || break; sleep 5; done
+          kill -9 $X 2>/dev/null && { echo "stopped after 20 minutes"; pkill -9 -f TouchUITests-Runner; }
+          wait $X || RC=$?
+          tail -12 /tmp/touch/load.txt
           cat /tmp/touch/notes.txt || true; grep -E "error:|Test Case|TEST " /tmp/touch/xcodebuild.log || tail -20 /tmp/touch/xcodebuild.log
           grep -q DONE /tmp/touch/notes.txt && exit 0; exit $((RC ? RC : 1))
+      # a running simulator starved the upload for 25 minutes and the pictures were lost (24.12.2026)
+      - name: Stop the simulator
+        if: always()
+        run: "perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl shutdown all || sudo pkill -9 -f CoreSimulator || true"
       - uses: actions/upload-artifact@v4
         if: always()
+        timeout-minutes: 8
         with: { name: "touch-${{ matrix.name }}", path: /tmp/touch/, retention-days: 30 }
